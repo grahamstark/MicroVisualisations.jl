@@ -99,7 +99,6 @@ end
 
 """
 FIXME 33:98 supposed to be begin/end of calculated values: CHECK THESE CONSTANTLY
-ADD calculated from STBIncomes
 """
 function detailed_cost_dataframe( inc1 :: DataFrame, inc2 :: DataFrame )
     i1 = collect(values(inc1[1,33:98])) ./ 1_000_000
