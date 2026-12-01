@@ -47,7 +47,6 @@ using ScottishTaxBenefitModel.Runner
 using ScottishTaxBenefitModel.RunSettings
 using ScottishTaxBenefitModel.SimplePovertyCounts
 using ScottishTaxBenefitModel.SingleHouseholdCalculations
-using ScottishTaxBenefitModel.Incomes
 using ScottishTaxBenefitModel.STBOutput
 using ScottishTaxBenefitModel.STBParameters
 using ScottishTaxBenefitModel.Utils
