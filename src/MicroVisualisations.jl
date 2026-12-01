@@ -17,7 +17,6 @@ using DataStructures
 using Dates
 using Format
 using CairoMakie
-using Images: load
 using Markdown
 using Observables
 using Random
