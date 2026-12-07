@@ -75,24 +75,50 @@ function mr_dataframe( mr1::Histogram, mr2::Histogram, mean1::Real, mean2 :: Rea
     return df
 end
 
-function ineq_dataframe( ineq1 :: InequalityMeasures, ineq2 :: InequalityMeasures )
+function ineq_dataframe( ineq1 :: NamedTuple, ineq2 :: NamedTuple )
     names = ["Gini", "Palma", "Atkinson(ϵ=0.5)", "Atkinson(ϵ=1)", "Atkinson(ϵ=2)", "Hoover"]
-    v1 = [ineq1.gini, ineq1.palma, ineq1.atkinson[2], ineq1.atkinson[4], ineq1.atkinson[8], ineq1.hoover] .* 100
-    v2 = [ineq2.gini, ineq2.palma, ineq2.atkinson[2], ineq2.atkinson[4], ineq2.atkinson[8], ineq2.hoover] .* 100
-    diff = v2 -v1
+    v1 = [
+        ineq1.all_inequality.gini, 
+        ineq1.all_inequality.palma, 
+        ineq1.positives_inequality.atkinson[2], 
+        ineq1.positives_inequality.atkinson[4], 
+        ineq1.positives_inequality.atkinson[8], 
+        ineq1.all_inequality.hoover] .* 100
+    v2 = [
+        ineq2.all_inequality.gini, 
+        ineq2.all_inequality.palma, 
+        ineq2.positives_inequality.atkinson[2], 
+        ineq2.positives_inequality.atkinson[4], 
+        ineq2.positives_inequality.atkinson[8], 
+        ineq2.all_inequality.hoover] .* 100
+    diff = v2 - v1
     return DataFrame( Item=names, Before=v1, After=v2, Change=diff)
 end
 
 function pov_dataframe( 
-    pov1 :: PovertyMeasures, 
-    pov2 :: PovertyMeasures, 
+    pov1 :: NamedTuple, 
+    pov2 :: NamedTuple, 
     ch1 :: GroupPoverty, 
     ch2 :: GroupPoverty )
     println( "got child poverty[1] as $(ch1)")            
     names = ["Headcount (All)", "Child Poverty", "Gap", "Poverty Severity", "Watts", "Sen", "Shorrocks"]
     # child povs already %s ..
-    v1 = [pov1.headcount, ch1.prop, pov1.gap, pov1.foster_greer_thorndyke[5], pov1.watts, pov1.sen, pov1.shorrocks]  .* 100
-    v2 = [pov2.headcount, ch2.prop, pov2.gap, pov2.foster_greer_thorndyke[5], pov2.watts, pov2.sen, pov2.shorrocks]  .* 100
+    v1 = [
+        pov1.all_poverty.headcount, 
+        ch1.prop, 
+        pov1.all_poverty.gap, 
+        pov1.all_poverty.foster_greer_thorndyke[5], 
+        pov1.positives_poverty.watts, 
+        pov1.positives_poverty.sen, 
+        pov1.all_poverty.shorrocks]  .* 100
+    v2 = [
+        pov2.all_poverty.headcount, 
+        ch2.prop, 
+        pov2.all_poverty.gap, 
+        pov2.all_poverty.foster_greer_thorndyke[5], 
+        pov2.positives_poverty.watts, 
+        pov2.positives_poverty.sen, 
+        pov2.all_poverty.shorrocks]  .* 100
     diff = v2 - v1    
     return DataFrame( Item=names, Before=v1, After=v2, Change=diff)
 end

@@ -15,8 +15,8 @@ function format_costs_table(
 end
 
 function format_ineq_table(
-    ineq1 :: InequalityMeasures,
-    ineq2 :: InequalityMeasures,
+    ineq1 :: NamedTuple,
+    ineq2 :: NamedTuple,
     format::Union{MV_MARKDOWN,MV_HTML,MV_TYPST} )::String
     df = ineq_dataframe( ineq1, ineq2 )
     up_is_good = fill( -1, 6 )
@@ -41,8 +41,8 @@ function format_mr_transitions( df :: DataFrame, format::Union{MV_MARKDOWN,MV_HT
 end
 
 function format_pov_table(
-    pov1 :: PovertyMeasures,
-    pov2 :: PovertyMeasures,
+    pov1 :: NamedTuple,
+    pov2 :: NamedTuple,
     ch1  :: GroupPoverty,
     ch2  :: GroupPoverty,
     format::Union{MV_MARKDOWN,MV_HTML,MV_TYPST} )::String
@@ -106,7 +106,7 @@ end
 
 """
 A Named Tuple with all the formatted outputs (except the budget constraints).
-
+FIXME: should recover if any table here is not actually constructed e.g. MR tables.
 """
 function construct_tables( settings::Settings, results::NamedTuple, summary::NamedTuple, format::Union{MV_MARKDOWN,MV_HTML,MV_TYPST} )::NamedTuple
     return (;

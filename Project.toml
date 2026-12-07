@@ -19,7 +19,6 @@ HypertextLiteral = "ac1192a8-f4b3-4bfe-ba22-af5b92cd3ab2"
 Makie = "ee78f7c6-11fb-53f2-987a-cfe4a2b5a57a"
 Markdown = "d6f4376e-aef5-505a-96c1-9c027394607a"
 Observables = "510215fc-4207-5dde-b226-833fc4488ee2"
-PovertyAndInequalityMeasures = "582645c0-90fa-497a-98b9-936b80116c29"
 Preferences = "21216c6a-2e73-6563-6e65-726566657250"
 PrettyTables = "08abe8d2-0d0c-5749-adfa-8a2ac140af0d"
 Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
@@ -31,11 +30,11 @@ ZipArchives = "49080126-0e18-4c2a-b176-c102e4b3760c"
 ZipFile = "a5390f91-8eb1-5f08-bee0-b1d1ffed6cea"
 
 [sources]
-ScottishTaxBenefitModel = {rev = "master", url = "https://github.com/grahamstark/ScottishTaxBenefitModel.jl"}
+ScottishTaxBenefitModel = {rev = "claude-dev", url = "https://github.com/grahamstark/ScottishTaxBenefitModel.jl"}
 
 [compat]
 ArgCheck = "2,3"
-BudgetConstraints = "1"
+BudgetConstraints = "2"
 CSV = "0,1"
 CairoMakie = "0,1"
 Colors = "0,1"
@@ -49,7 +48,6 @@ HypertextLiteral = "0.9,1"
 Makie = "0, 1"
 Markdown = "1,2"
 Observables = "0.5, 0.6, 1"
-PovertyAndInequalityMeasures = "1"
 Preferences = "1,2"
 PrettyTables = "2,3"
 Random = "1.11.0"

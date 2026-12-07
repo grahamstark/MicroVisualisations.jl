@@ -27,7 +27,6 @@ using Typstry
 
 
 using BudgetConstraints
-using PovertyAndInequalityMeasures
 
 using ScottishTaxBenefitModel
 
