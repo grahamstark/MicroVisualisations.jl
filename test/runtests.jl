@@ -12,6 +12,7 @@ import MicroVisualisations as mv
 using ScottishTaxBenefitModel
 
 using .BCCalcs
+using .DataStore
 using .Definitions
 using .ExampleHelpers
 using .ExampleHouseholdGetter
@@ -24,6 +25,8 @@ using .Runner
 using .STBOutput
 using .STBParameters
 using .Utils
+
+DataStore.use_local_data( "/mnt/data/ScotBen/artifacts-new-incomes" )
 
 include( "runner-functions.jl")
 include( "generation-functions.jl")
