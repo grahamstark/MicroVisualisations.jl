@@ -346,9 +346,9 @@ function make_short_summary( summary :: NamedTuple )::NamedTuple
     dgini = gini2 - gini1
     s1 = summary.poverty[1]
     s2 = summary.poverty[2]
-    pr1 = s1.foster_greer_thorndyke[1]
-    pr2 = s2.foster_greer_thorndyke[1]
-    prch = s2.foster_greer_thorndyke[1]-s1.foster_greer_thorndyke[1]
+    pr1 = s1.foster_greer_thorbecke[1]
+    pr2 = s2.foster_greer_thorbecke[1]
+    prch = s2.foster_greer_thorbecke[1]-s1.foster_greer_thorbecke[1]
     ncexcess = (netcost/1_000_000) - 4_000 # fixme parameterise
     ncpts = if ncexcess > 500 #res.netcost
         4 # "much too high"

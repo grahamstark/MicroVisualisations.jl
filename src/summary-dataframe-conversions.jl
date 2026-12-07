@@ -107,7 +107,7 @@ function pov_dataframe(
         pov1.all_poverty.headcount, 
         ch1.prop, 
         pov1.all_poverty.gap, 
-        pov1.all_poverty.foster_greer_thorndyke[5], 
+        pov1.all_poverty.foster_greer_thorbecke[5], 
         pov1.positives_poverty.watts, 
         pov1.positives_poverty.sen, 
         pov1.all_poverty.shorrocks]  .* 100
@@ -115,7 +115,7 @@ function pov_dataframe(
         pov2.all_poverty.headcount, 
         ch2.prop, 
         pov2.all_poverty.gap, 
-        pov2.all_poverty.foster_greer_thorndyke[5], 
+        pov2.all_poverty.foster_greer_thorbecke[5], 
         pov2.positives_poverty.watts, 
         pov2.positives_poverty.sen, 
         pov2.all_poverty.shorrocks]  .* 100
