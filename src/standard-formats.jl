@@ -4,17 +4,12 @@ gf0(v) = Format.format(float(v), precision=0, commas=true)
 
 
 # some formatting
-function fmz(v::Number)
-    vm = fz(v/1_000_000)*"mn"
-end
 
-function fz( v::Number )
-    return if v ≈ 0.0
-        "No Change"
-    else
-        "$(CURRENCY)"*format( v, commas=true, precision=0 )
-    end
-end
+"""
+`isapprox(v, 0)` with no tolerance only matches an exact 0, so formatting
+that wants to show "no change" uses this instead.
+"""
+const ZERO_TOL = 1e-8
 
 function a_sign(v::Number)
     return if v < 0
@@ -45,21 +40,10 @@ end
 gft(v::Vector) = Format.format.(v./1000; precision=0, commas=true).*"k"
 
 function fb(v::Number)
-    if v ≈ 0
+    if abs(v) < ZERO_TOL
         return "-"
     end
     format( float(v), precision=0, commas=true )
-end
-
-function fm(v, r,c)
-    return if c == 1
-        v
-    elseif c < 7
-        Format.format(float(v), precision=0, commas=true)
-    else
-        Format.format(float(v), precision=2, commas=true)
-    end
-    s
 end
 
 function fm3(v, r,c)
@@ -72,7 +56,6 @@ function fm3(v, r,c)
     else
         Format.format(float(v), precision=2, commas=true)
     end
-    s
 end
 
 
@@ -118,17 +101,30 @@ function format_and_class_semi( change :: Real; divisor=1.0, up_is_good=true, fo
     (; num_str, glclass, arrow, unsigned_num_str )
 end
 
-function format_and_class( change::Real )::Tuple
-    f = format_and_class_semi( change; formatter=fp2 )
-    return ( f.num_str, f.glclass )
-end
 
+"""
+given two numbers representing pre- and post-, produce a tuple with a bunch of things useful for making customised formatted strings:
+
+* delta :
+* pct_change :
+* pre_str :
+* post_str :
+* pct_change_str :
+* unsigned_pct_change_str :
+* change_str :
+* unsigned_change_str :
+* glcolours :
+* arrow
+
+"""
 function format_and_class_full(; pre::Number, post::Number, up_is_good :: Bool, formatter = gf2 )::NamedTuple
     delta = post - pre
-    pct_change = if ! (pre  ≈  0)
+    # a change from 0 has no % change: make it ±Inf so the arrows and colours
+    # still show the direction, and print it as "n/a" below.
+    pct_change = if abs(pre) >= ZERO_TOL
         100*delta / pre
-    elseif ! (post  ≈  0)
-        100*delta / post
+    elseif abs(delta) >= ZERO_TOL
+        copysign( Inf, delta )
     else
         0.0
     end
@@ -137,7 +133,12 @@ function format_and_class_full(; pre::Number, post::Number, up_is_good :: Bool, 
     pct_change_str,
     unsigned_pct_change_str,
     change_str,
-    unsigned_change_str = if abs(pct_change) > 0.01
+    unsigned_change_str = if isinf(pct_change)
+        "n/a",
+        "n/a",
+        formatter( delta ),
+        formatter( abs( delta ))
+    elseif abs(pct_change) > 0.01
         format( pct_change, precision=1 )*"%",
         format( abs(pct_change), precision=1 )*"%",
         formatter( delta ),

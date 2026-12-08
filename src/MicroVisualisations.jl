@@ -1,37 +1,27 @@
 module MicroVisualisations
 #=
 
-TODO clean up all the include files and defintions into one source and delete unused constants.
 TODO pdfs of individual tables are messed up; add directory of outputs, add BCs.
+
+Thread safety: see the note at the top of graphics-generation.jl. In short,
+always pass the axis to Makie calls, render through RENDER_LOCK, and never
+change the results or summary data passed in.
 =#
-using Markdown
-using UUIDs
 using ZipFile
 
-using ArgCheck
-using Base.Threads
 using Colors
-using CSV
 using DataFrames
 using DataStructures
-using Dates
 using Format
 using CairoMakie
-using Markdown
-using Observables
 using Random
 using StatsBase
 using PrettyTables
-using Preferences
 using Typstry
-
-
-using BudgetConstraints
 
 using ScottishTaxBenefitModel
 
 using ScottishTaxBenefitModel.BCCalcs
-using ScottishTaxBenefitModel.Definitions
 using ScottishTaxBenefitModel.Definitions
 using ScottishTaxBenefitModel.ExampleHelpers
 using ScottishTaxBenefitModel.ExampleHouseholdGetter
@@ -55,7 +45,6 @@ export
     AVAILABLE_OTHER_ITEMS,
     AVAILABLE_TABLES,
     MV_HTML,
-    MV_MARKDOWN,
     MV_TYPST,
     construct_images,
     construct_tables,
@@ -75,7 +64,6 @@ end
 include( "misc-constants.jl")
 include( "tables-common.jl")
 include( "standard-formats.jl")
-include( "gen-functions.jl")
 
 include( "summary-dataframe-conversions.jl")
 include( "html-tables.jl")
@@ -115,24 +103,24 @@ function phunpackify(
     cp( joinpath( MICRO_DIR, "typst", "standard-template.typ"), mainout, force=true )
     cmd = TypstCommand(["compile", mainout] )
     run(cmd)
-    zippath = joinpath( path, "alloutput.zip")
+    zipname = "alloutput.zip"
+    zippath = joinpath( path, zipname )
     z = ZipFile.Writer(zippath)
-    for fp in readdir( path; join=true )
-        f = open(fp, "r")
-        content = read(f, String)
-        close(f)
-        zf = ZipFile.addfile(z, basename(fp));
-        write(zf, content)
+    try
+        for fp in readdir( path; join=true )
+            # skip the zip file itself, which `readdir` now lists, and any directories
+            (basename(fp) == zipname || !isfile(fp)) && continue
+            zf = ZipFile.addfile(z, basename(fp))
+            write(zf, read(fp))
+        end
+    finally
+        close(z)
     end
-    close(z)
     return path, zippath
 end
 
 function __init__()
     CairoMakie.activate!(type = "svg")
 end 
-
-# TODO
-# include( "examples.jl")
 
 end

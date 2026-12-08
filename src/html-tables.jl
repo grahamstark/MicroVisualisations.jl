@@ -5,10 +5,6 @@ Constants and functions needed for HTML Tables using PrettyTables as the backend
 # FIXME as far as I can see PrettyTables actually does nothing with this.
 const HTML_TABLE_FORMAT = HtmlTableFormat(css="border-collapse:collapse")
 
-function html_table_style( pts :: AbstractString ) :: String
-    return HtmlTableStyle( table=["text-font"=>"$(DEFAULT_FONT)", "text-stretch"=>"75%", "text-size"=>pts, "text-align"=>"horizon" ], column_label=["text-fill"=>"black", "fill" => "grey"] )
-end
-
 # TODO format_hh_summary( hh )
 # TODO format_pers_inc_table( results )
 
@@ -41,7 +37,7 @@ function html_make_highlighter( numcols :: Integer, sevcols::Vector )::Function
         elseif col > row
             BG_IMPROVE
         end
-        @assert ! isnothing( bgcolour) "bgcolour is nothing for r=$r c=$c"
+        isnothing( bgcolour ) && error( "bgcolour is nothing for row=$row col=$col" )
         push!(d, "background" => bgcolour)
         datacol = col - 2
         datarow = row - 2
@@ -105,7 +101,6 @@ function format_gain_lose( title::String, gl :: DataFrame, ::MV_HTML; cell_prec=
         else
             Format.format(v, precision=2, commas=true)
         end
-        s
     end
 
     """
@@ -154,6 +149,7 @@ function format_gain_lose( title::String, gl :: DataFrame, ::MV_HTML; cell_prec=
         "12%"
     end
 
+    gl = copy( gl ) # so we don't change the caller's data
     gl[!,1] = Utils.pretty.(gl[!,1]) # labels on RHS
     io = IOBuffer()
     pretty_table(
@@ -183,7 +179,7 @@ function format_std_short_costs(
     totals_col :: Int = 9999999 )
 
     nrows, ncols = size(df)
-    @assert ncols == 4
+    ncols == 4 || throw(ArgumentError("expected 4 columns (label, before, after, change); got $ncols"))
 
     function html_costs( h, data, r, c )
         d = Pair{String,String}[]
@@ -279,29 +275,22 @@ end
 
 
 function format_sfc( title::String, sf :: DataFrame, ::MV_HTML )
-    """
-    fixme change this to set class text-success/text-warn
-    """
+    # change columns (7 on) red if negative, green if positive
+    # fixme change this to set class text-success/text-warn
     function f_gainlose( h, data, r, c )
-        colour = "black"
-        if c >= 7 # av, pct cols at end
-            colour = if data[r,c] < -0.1
-                "darkred"
-                elseif data[r,c] > 0.1
-                "darkgreen"
-            else
-                "black"
-            end
+        colour = if data[r,c] < -0.1
+            "darkred"
+        elseif data[r,c] > 0.1
+            "darkgreen"
+        else
+            "black"
         end
         return ["color" => colour ]
-        # HtmlDecoration( color=colour )
     end
 
-    """
-    format cols at end green for good, red for bad.
-    """
     h7 = HtmlHighlighter( (data, r, c)->(c >= 7), f_gainlose )
-    ht = HtmlHighlighter( (data, r, c)->(r >= 7), ["font_weight"=>"bold", "color"=>"black", "background"=>"#ddddff"] )
+    ht = HtmlHighlighter( (data, r, c)->(r >= 7), ["font-weight"=>"bold", "color"=>"black", "background"=>"#ddddff"] )
+    sf = copy( sf ) # so we don't change the caller's data
     sf[!,1] = pretty.(sf[!,1]) # labels on RHS
 
     io = IOBuffer()
@@ -311,7 +300,7 @@ function format_sfc( title::String, sf :: DataFrame, ::MV_HTML )
         backend = :html,
         formatters=[fm3],
         alignment=[:l,fill(:r,11)...],
-        highlighters = [ht],
+        highlighters = [ht,h7],
         table_class="table table-sm table-striped table-responsive",
         title = title,
         column_labels=[[
@@ -373,17 +362,18 @@ function format_bc( title::String, bc::DataFrame, ::MV_HTML )::String
         else
             Format.format(v, precision=2, commas=true)
         end
-        s
     end
 
-    function add_hidden_to_label( lab :: String )::String
-        i = rand(100000:100000000)
-        id = "id-$i"
+    # ids must be unique on the page, which may show several budget constraints
+    tableid = randstring(8)
+    function add_hidden_to_label( lab :: String, row :: Int )::String
+        id = "bc-$(tableid)-$(row)"
         return "<button class='btn btn-primary' type='button' data-bs-toggle='collapse' data-bs-target='#$(id)' aria-expanded='false' aria-controls='collapseExample'>More Detail</button><div class='collapse' id='$id'><div class='card card-body'>$(lab)</div></div>"
     end
 
+    bc = copy( bc ) # so we don't change the caller's data
     bc.char_labels = BCCalcs.get_char_labels(size(bc)[1])
-    bc[!,:simplelabel_hide] = add_hidden_to_label.( bc.simplelabel )
+    bc[!,:simplelabel_hide] = add_hidden_to_label.( bc.simplelabel, 1:size(bc,1) )
     io = IOBuffer()
     pretty_table(
         io,

@@ -4,62 +4,40 @@ version = "1.0.0-DEV"
 authors = ["Graham Stark"]
 
 [deps]
-ArgCheck = "dce04be8-c92d-5529-be00-80e4d2c0e197"
-BudgetConstraints = "51aacf4b-43e8-45f9-b960-ce5126c2a956"
-CSV = "336ed68f-0bac-5ca0-87d4-7b16caf5d00b"
 CairoMakie = "13f3f980-e62b-5c42-98c6-ff1f3baf88f0"
 Colors = "5ae59095-9a9b-59fe-a467-6f913c188581"
 DataFrames = "a93c6f00-e57d-5684-b7b6-d8193f3e46c0"
 DataStructures = "864edb3b-99cc-5e75-8d2d-829cb0a9cfe8"
-Dates = "ade2ca70-3891-5945-98fb-dc099432e06a"
-Documenter = "e30172f5-a6a5-5a46-863b-614d45cd2de4"
 Format = "1fa38f19-a742-5d3f-a2b9-30dd87b9d5f8"
-FreqTables = "da1fdf0e-e0ff-5433-a45f-9bb5ff651cb1"
-HypertextLiteral = "ac1192a8-f4b3-4bfe-ba22-af5b92cd3ab2"
 Makie = "ee78f7c6-11fb-53f2-987a-cfe4a2b5a57a"
-Markdown = "d6f4376e-aef5-505a-96c1-9c027394607a"
-Observables = "510215fc-4207-5dde-b226-833fc4488ee2"
-Preferences = "21216c6a-2e73-6563-6e65-726566657250"
 PrettyTables = "08abe8d2-0d0c-5749-adfa-8a2ac140af0d"
 Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
 ScottishTaxBenefitModel = "a734f2ee-4b7f-478f-84ca-797081d39f6e"
 StatsBase = "2913bbd2-ae8a-5f71-8c99-4fb6c76f3a91"
 Typstry = "f0ed7684-a786-439e-b1e3-3b82803b501e"
-UUIDs = "cf7118a7-6976-5b1a-9a39-7adc72f591a4"
-ZipArchives = "49080126-0e18-4c2a-b176-c102e4b3760c"
 ZipFile = "a5390f91-8eb1-5f08-bee0-b1d1ffed6cea"
 
 [sources]
 ScottishTaxBenefitModel = {rev = "claude-dev", url = "https://github.com/grahamstark/ScottishTaxBenefitModel.jl"}
 
 [compat]
-ArgCheck = "2,3"
-BudgetConstraints = "2"
-CSV = "0,1"
 CairoMakie = "0,1"
 Colors = "0,1"
 DataFrames = "1,2"
 DataStructures = "0,1"
-Dates = "1.11.0"
-Documenter = "1.17.0"
 Format = "1,2"
-FreqTables = "1.0.0"
-HypertextLiteral = "0.9,1"
 Makie = "0, 1"
-Markdown = "1,2"
-Observables = "0.5, 0.6, 1"
-Preferences = "1,2"
 PrettyTables = "2,3"
 Random = "1.11.0"
 ScottishTaxBenefitModel = "0,1"
 StatsBase = "0,1"
 Typstry = "0.7.0"
-UUIDs = "1,2"
-ZipArchives = "2.6.0"
 ZipFile = "0.10.1"
 julia = "1"
 
 [extras]
+Dates = "ade2ca70-3891-5945-98fb-dc099432e06a"
+Observables = "510215fc-4207-5dde-b226-833fc4488ee2"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 
 [preferences.ScottishTaxBenefitModel]
@@ -102,4 +80,4 @@ weighting_strategy = "use_runtime_computed_weights"
 weighting_target_year = 2026
 
 [targets]
-test = ["Test"]
+test = ["Dates", "Observables", "Test"]

@@ -42,7 +42,7 @@ function make_highlighter( numcols::Integer, sevcols::Vector )::Function
         elseif col > row
             rgbstr( BG_IMPROVE )
         end
-        @assert ! isnothing( bgcolour) "bgcolour is nothing for r=$r c=$c"
+        isnothing( bgcolour ) && error( "bgcolour is nothing for row=$row col=$col" )
         push!(d, "fill" => bgcolour)
         datacol = col - 2
         datarow = row - 2
@@ -114,7 +114,6 @@ function format_gain_lose( title::String, gl :: DataFrame, ::MV_TYPST; cell_prec
         else
             Format.format(v, precision=2, commas=true)
         end
-        s
     end
 
     function typst_gainlose( h, data, r, c )
@@ -160,6 +159,7 @@ function format_gain_lose( title::String, gl :: DataFrame, ::MV_TYPST; cell_prec
         "10%"
     end
 
+    gl = copy( gl ) # so we don't change the caller's data
     gl[!,1] = Utils.pretty.(gl[!,1]) # labels on RHS
     io = IOBuffer()
     pretty_table(
@@ -189,7 +189,7 @@ function format_std_short_costs(
     totals_col :: Int = 9999999 )::String
 
     nrows, ncols = size(df)
-    @assert ncols == 4
+    ncols == 4 || throw(ArgumentError("expected 4 columns (label, before, after, change); got $ncols"))
 
     function typst_df( h, data, r, c )
         d = Pair{String,String}[]
@@ -249,7 +249,7 @@ function format_std_short_costs(
         alignment=[:l,fill(:r,ncols-1)...],
         table_format=   TYPST_TABLE_FORMAT,
         style=typst_std_table_style( "10pt" ),
-        caption = caption )
+        source_notes = caption ) # a note under the table, as in the html version
     return String(take!(io))
 end
 
@@ -288,20 +288,21 @@ end
 
 
 function format_sfc( title::String, sf :: DataFrame, ::MV_TYPST )
-    """
-    fixme change this to set class text-success/text-warn
-    """
+    # change columns (7 on) red if negative, green if positive, as in the html version
     function f_gainlose( h, data, r, c )
-        colour = "black"
+        colour = if data[r,c] < -0.1
+            "maroon"
+        elseif data[r,c] > 0.1
+            "olive"
+        else
+            "black"
+        end
         return ["text-fill" => colour ]
-        # HtmlDecoration( color=colour )
     end
 
-    """
-    format cols at end green for good, red for bad.
-    """
     h7 = TypstHighlighter( (data, r, c)->(c >= 7), f_gainlose )
     ht = TypstHighlighter( (data, r, c)->(r >= 7), ["text-weight"=>"bold", "text-fill"=>"black", "fill"=>rgbstr( BG_NEUTRAL)] )
+    sf = copy( sf ) # so we don't change the caller's data
     sf[!,1] = pretty.(sf[!,1]) # labels on RHS
 
     io = IOBuffer()
@@ -311,7 +312,7 @@ function format_sfc( title::String, sf :: DataFrame, ::MV_TYPST )
         backend = :typst,
         formatters=[fm3],
         alignment=[:l,fill(:r,11)...],
-        highlighters = [ht],
+        highlighters = [ht,h7],
         title = title,
         style=typst_std_table_style("10pt"),
         table_format=TYPST_TABLE_FORMAT,
@@ -389,9 +390,9 @@ function format_bc( title::String, bc::DataFrame, ::MV_TYPST )::String
         else
             Format.format(v, precision=2, commas=true)
         end
-        s
     end
 
+    bc = copy( bc ) # so we don't change the caller's data
     bc.char_labels = BCCalcs.get_char_labels(size(bc)[1])
     io = IOBuffer()
     pretty_table(

@@ -8,17 +8,7 @@ using .RunSettings
 using .STBOutput
 using .Utils
 
-function makesummaries()
-    settings =  Settings()
-    settings.num_households, settings.num_people, nhh2 =
-       FRSHouseholdGetter.initialise( settings; reset=false )
-    sf = STBOutput.summarise_frames!( SAMPLE_OUTPUT,settings)
-    return sf
-end
-
 const PROJECT_DIR      = joinpath(dirname(pathof(MicroVisualisations)),".." )
-const SAMPLE_OUTPUT = STBOutput.restore_frames( joinpath( PROJECT_DIR, "sample_output"), 2 )
-const SAMPLE_SUMMARIES = makesummaries()
 
 # avch       pct_change  total_transfer
 

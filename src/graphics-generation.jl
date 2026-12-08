@@ -1,4 +1,18 @@
+#=
+Thread safety: every Makie call here names its axis or figure explicitly.
+Never call `axislegend()`, `text!(x, y; ...)` etc. without an axis: they
+then use Makie's global `current_axis()`, which is shared by every thread,
+so a legend can land on another request's figure, or throw.
+=#
+
 const GOLDEN_RATIO = 1.618
+
+"""
+Makie doesn't promise that rendering is thread-safe, so all rendering
+(`save`, `show` to SVG/PNG) goes through this lock. Building figures can still
+happen in parallel; only the drawing is serialised.
+"""
+const RENDER_LOCK = ReentrantLock()
 
 function make_default_fig(; thumbnail = false, double_height=false, square=false )::Figure
     x,fontsize = if thumbnail
@@ -24,13 +38,16 @@ when the bars step over a decile. Approximate.
 * `deciles` 10x4 matrix from PovertyInequality - we want :,3 - decile breaks
 """
 function make_colourbins( input_colours, bins::Vector, deciles::Matrix )
-@argcheck length( input_colours ) >= 2
+    length( input_colours ) >= 2 || throw(ArgumentError("need at least 2 colours; got $(length(input_colours))"))
     nbins = length(bins)-1
+    ndeciles = size(deciles,1)
     colours = fill(input_colours[1],nbins)
     decile = 1
     colourno = 1
     for i in 1:nbins
-        if bins[i] > deciles[decile,3] # next decile - swap colour.
+        # the top group has no upper boundary to cross, so stop there
+        # (else we'd index past the last row when the highest income is below the last bin)
+        if (decile < ndeciles) && (bins[i] > deciles[decile,3]) # next decile - swap colour.
             colourno = if colourno == 1
                 2
             else 
@@ -43,45 +60,84 @@ function make_colourbins( input_colours, bins::Vector, deciles::Matrix )
     colours
 end
 
+"Incomes above this (£pw) are left out of the income histograms."
+const HBAI_MAX_INCOME = 2200.0
+
+"METRs at or above this (%) are left out of the METR histograms."
+const METR_HIST_MAX = 120.0
+
+"METRs above this (%) are capped here in the METR density plots."
+const METR_DENSITY_CAP = 200.0
+
+"""
+The non-missing METRs (as `Float64`, so `median` etc. work) and their
+weights for system `sysno`. METRs are missing for children, pensioners and so
+on. Values are clamped to `[floor, cap]`.
+"""
+function nonmissing_metrs( results :: NamedTuple, sysno :: Int; floor=-Inf, cap=Inf )::Tuple
+    ind = results.indiv[sysno]
+    keep = .! ismissing.( ind.metr )
+    metr = clamp.( Float64.( ind.metr[keep] ), floor, cap )
+    return metr, ind.weight[keep]
+end
+
+"""
+Weighted histogram of household incomes for one system, in bands of
+`bandwidth`, shaded by decile, with lines at the mean, median and 60% of the
+median. Negative incomes are counted in the first band; incomes over
+`HBAI_MAX_INCOME` are left out (Makie drops values on or beyond the last edge).
+
+* `results` STBOutput main results dump (incomes individual)
+* `summary` STBOutput results summary dump (means, medians)
+"""
+function hbai_hist!(
+    ax :: Axis,
+    results :: NamedTuple,
+    summary :: NamedTuple;
+    bandwidth,
+    sysno::Int,
+    measure::Symbol,
+    colours )
+    edges = collect(0:bandwidth:HBAI_MAX_INCOME)
+    ih = summary.income_hists[sysno] # this holds means & medians
+    deccols = make_colourbins( colours, edges, summary.deciles[sysno] )
+    incs = max.( 0.0, results.hh[sysno][!,measure] ) # negatives into the 1st band
+    hist!( ax,
+        incs;
+        weights=results.hh[sysno].weighted_people,
+        bins=edges,
+        color = deccols )
+    povline = ih.median*0.6
+    # vlines span the whole axis whatever the population scale
+    vlines!( ax, [ih.mean]; color=:chocolate4, label="Mean £$(gf2(ih.mean))", linestyle=:dash )
+    vlines!( ax, [ih.median]; color=:grey16, label="Median £$(gf2(ih.median))", linestyle=:dash )
+    vlines!( ax, [povline]; color=:olivedrab4, label="60% of median £$(gf2(povline))", linestyle=:dash )
+    return ax
+end
+
 """
 kinda sorta copy of fig 5 from: https://www.gov.uk/government/statistics/households-below-average-income-for-financial-years-ending-1995-to-2024/households-below-average-income-an-analysis-of-the-uk-income-distribution-fye-1995-to-fye-2024
 
 * `results` STBOutput main results dump (incomes individual)
 * `summary` STBOutput results summary dump (means, medians)
 """
-function draw_hbai_clone!( 
-    f :: Figure, 
-    results :: NamedTuple, 
-    summary :: NamedTuple; 
+function draw_hbai_clone!(
+    f :: Figure,
+    results :: NamedTuple,
+    summary :: NamedTuple;
     title :: AbstractString,
     subtitle :: AbstractString,
     bandwidth=10.0,
-    sysno::Int, 
-    measure::Symbol, 
+    sysno::Int,
+    measure::Symbol,
     colours )
-    edges = collect(0:bandwidth:2200)
-    ih = summary.income_hists[sysno] # this holds means & medians
-    ax = Axis( f[sysno,1], 
-        title=title, 
+    ax = Axis( f[sysno,1],
+        title=title,
         subtitle=subtitle,
-        xlabel="£s pw, in £$(gf0(bandwidth)) bands; shaded bands represent deciles.", 
+        xlabel="£s pw, in £$(gf0(bandwidth)) bands; shaded bands represent deciles. Negative incomes shown at £0; incomes over £$(gf0(HBAI_MAX_INCOME)) not shown.",
         ylabel="Counts",
         ytickformat = gft)
-    deciles = summary.deciles[sysno]
-    deccols = make_colourbins( colours, edges, deciles ) #ih.hist.edges[1], summary.deciles[1])
-    incs = deepcopy(results.hh[sysno][!,measure])
-    incs = max.( 0.0, incs )
-    incs = min.(2200, incs )
-    h = hist!( ax, 
-        incs;
-        weights=results.hh[sysno].weighted_people,
-        bins=edges, 
-        color = deccols )
-    mheight=10_000*bandwidth # arbitrary height for mean/med lines
-    povline = ih.median*0.6
-    v1 = lines!( ax, [ih.mean,ih.mean], [0, mheight]; color=:chocolate4, label="Mean £$(gf2(ih.mean))", linestyle=:dash )
-    v2 = lines!( ax, [ih.median,ih.median], [0, mheight]; color=:grey16, label="Median £$(gf2(ih.median))", linestyle=:dash )
-    v3 = lines!( ax, [povline,povline], [0, mheight]; color=:olivedrab4, label="60% of median £$(gf2(povline))", linestyle=:dash )
+    hbai_hist!( ax, results, summary; bandwidth, sysno, measure, colours )
     axislegend(ax)
     return ax
 end
@@ -93,64 +149,42 @@ function draw_metrs!(
     bandwidth=1.0,
     sysno::Int,
     colour )
-    edges = collect(0:bandwidth:120)
+    edges = collect(0:bandwidth:METR_HIST_MAX)
     ax = Axis( f[sysno,1],
               title=title,
-              xlabel="Marginal Effective Tax Rates (METRS) (%) in $(bandwidth)% bands.",
+              xlabel="Marginal Effective Tax Rates (METRS) (%) in $(bandwidth)% bands. Negative METRs shown at 0%; METRs of $(gf0(METR_HIST_MAX))% or more not shown.",
               ylabel="Counts",
               ytickformat = gft)
-    indiv = results.indiv[sysno]
-    # these 2 convoluted lines make this draw only
-    # over the non-missing (children, retired)
-    # poss. not needed for makie?
-    p = collect(keys(skipmissing( indiv.metr )))
-    indp = indiv[p,[:metr, :weight]] # just non missing
-    indp.metr = Float64.(indp.metr) # median doesn't like union{missing,..}
-    # dups?
-    indp.metr = min.(120.0, indp.metr )
-    indp.metr = max.(0.0, indp.metr )
-    mmean = mean( indp.metr, Weights( indp.weight ))
-    mmedian = median( indp.metr, Weights( indp.weight ))
-    # @show indp mmean mmedian
-    h = hist!(ax,
-              indp.metr;
-              weights=indp.weight,
-              bins=edges,
-              color = colour )
-    mheight=1_300_000 # *bandwidth # arbitrary height for mean/med lines
-    v1 = lines!( ax, [mmean,mmean], [0, mheight]; color=:chocolate4, label="Mean $(gf2(mmean))%", linestyle=:dash )
-    v2 = lines!( ax, [mmedian,mmedian], [0, mheight]; color=:grey16, label="Median $(gf2(mmedian))%", linestyle=:dash )
+    metr, weight = nonmissing_metrs( results, sysno; floor=0.0 )
+    mmean = mean( metr, Weights( weight ))
+    mmedian = median( metr, Weights( weight ))
+    hist!(ax,
+          metr;
+          weights=weight,
+          bins=edges,
+          color = colour )
+    vlines!( ax, [mmean]; color=:chocolate4, label="Mean $(gf2(mmean))%", linestyle=:dash )
+    vlines!( ax, [mmedian]; color=:grey16, label="Median $(gf2(mmedian))%", linestyle=:dash )
     axislegend(ax)
-    return ax # not really needed?
+    return ax
 end
 
 function draw_metrs2!(
     f :: Figure,
     results :: NamedTuple;
     title   :: AbstractString,
-    bandwidth=1.0,
-    colours
+    bandwidth=1.0
     )
-    edges = collect(0:bandwidth:120)
+    edges = collect(0:bandwidth:METR_HIST_MAX)
     ax = Axis( f[1,1],
               title=title,
-              xlabel="Marginal Effective Tax Rates (METRS) (%) in $(bandwidth)% bands.",
+              xlabel="Marginal Effective Tax Rates (METRS) (%) in $(bandwidth)% bands. Negative METRs shown at 0%; METRs of $(gf0(METR_HIST_MAX))% or more not shown.",
               ylabel="Counts",
               ytickformat = gft)
-    mheight=1_300_000 # *bandwidth # arbitrary height for mean/med lines
     for sysno in 1:2
-        indiv = results.indiv[sysno]
-        # these 2 convoluted lines make this draw only
-        # over the non-missing (children, retired)
-        # poss. not needed for makie?
-        p = collect(keys(skipmissing( indiv.metr )))
-        indp = indiv[p,[:metr, :weight]] # just non missing
-        indp.metr = Float64.(indp.metr) # median doesn't like union{missing,..}
-        # dups?
-        indp.metr = min.(120.0, indp.metr )
-        indp.metr = max.(0.0, indp.metr )
-        mmean = mean( indp.metr, Weights( indp.weight ))
-        mmedian = median( indp.metr, Weights( indp.weight ))
+        metr, weight = nonmissing_metrs( results, sysno; floor=0.0 )
+        mmean = mean( metr, Weights( weight ))
+        mmedian = median( metr, Weights( weight ))
         prepoststr,colour,boldcolour = if sysno == 1
             "Pre",
             PRE_COLOUR,
@@ -160,37 +194,38 @@ function draw_metrs2!(
             POST_COLOUR,
             POST_COLOUR_BOLD
         end
-            h = hist!(ax,
-                  indp.metr;
-                  weights=indp.weight,
-                  bins=edges,
-                  label = "METRs - $(prepoststr)",
-                  color = colour )
-        v1 = lines!( ax, [mmean,mmean], [0, mheight]; color=boldcolour, label="Mean - $(prepoststr): $(gf2(mmean))%", linestyle=:solid )
-        v2 = lines!( ax, [mmedian,mmedian], [0, mheight]; color=boldcolour, label="Median - $(prepoststr): $(gf2(mmedian))%", linestyle=:dot )
+        hist!(ax,
+              metr;
+              weights=weight,
+              bins=edges,
+              label = "METRs - $(prepoststr)",
+              color = colour )
+        vlines!( ax, [mmean]; color=boldcolour, label="Mean - $(prepoststr): $(gf2(mmean))%", linestyle=:solid )
+        vlines!( ax, [mmedian]; color=boldcolour, label="Median - $(prepoststr): $(gf2(mmedian))%", linestyle=:dot )
     end
     axislegend(ax)
-    return ax # not really needed?
+    return ax
 end
 
 """
+Pre and post METRs on one chart, in 1% bands.
+
 * `results` STBOutput main results dump (incomes individual)
-* `summary` STBOutput results summary dump (means, medians)
 """
 function draw_metrs2(
     settings::Settings,
     results :: NamedTuple )::Figure
-f = make_default_fig()
-ax1 = draw_metrs2!( f, results;
+    f = make_default_fig()
+    draw_metrs2!( f, results;
                   title="METRs",
-                  bandwidth=1,
-                  colours=[PRE_COLOUR,POST_COLOUR])
-f
+                  bandwidth=1 )
+    return f
 end
 
 """
+Pre and post METRs as two charts, one above the other, in 2% bands.
+
 * `results` STBOutput main results dump (incomes individual)
-* `summary` STBOutput results summary dump (means, medians)
 """
 function draw_metrs(
     settings::Settings,
@@ -224,32 +259,16 @@ function draw_hbai_thumbnail!(
     col = 1,
     row = 2,
     bandwidth=20.0,
-    sysno::Int, 
-    measure::Symbol, 
+    sysno::Int,
+    measure::Symbol,
     colours )
-    edges = collect(0:bandwidth:2200)
-    ih = summary.income_hists[sysno]
     ax = Axis( f[row,col], title=title, yticklabelsvisible=false)
-    deciles = summary.deciles[sysno]
-    deccols = make_colourbins( colours, edges, deciles ) #ih.hist.edges[1], summary.deciles[1])
-    incs = deepcopy(results.hh[sysno][!,measure])
-    incs = max.( 0.0, incs )
-    incs = min.(2200, incs )
-    h = hist!( ax, 
-        incs;
-        weights=results.hh[sysno].weighted_people,
-        bins=edges, 
-        color = deccols )
-    mheight=10_000*bandwidth # arbitrary height for mean/med lines
-    povline = ih.median*0.6
-    v1 = lines!( ax, [ih.mean,ih.mean], [0, mheight]; color=:chocolate4, label="Mean £$(gf2(ih.mean))", linestyle=:dash )
-    v2 = lines!( ax, [ih.median,ih.median], [0, mheight]; color=:grey16, label="Median £$(gf2(ih.median))", linestyle=:dash )
-    v3 = lines!( ax, [povline,povline], [0, mheight]; color=:olivedrab4, label="60% of median £$(gf2(povline))", linestyle=:dash )
+    hbai_hist!( ax, results, summary; bandwidth, sysno, measure, colours )
     return ax
 end
 
 """
-
+Small version of the HBAI-style income histogram, with no legend.
 """
 function draw_hbai_thumbnail(
     results :: NamedTuple,
@@ -311,20 +330,17 @@ function draw_metrs_hist!( f::Figure, results :: NamedTuple; row=1, col=1, thumb
         Axis(f[row,col]; title="METRs", xlabel="%", ylabel="")
     end
     for i in 1:2 # fixme multiple systems
-        ind = results.indiv[i]
-        m1=ind[.! ismissing.(ind.metr),:]
-        m1.metr = Float64.( m1.metr ) # Coerce away from missing type.
-        # jam infinites off
-        m1.metr = min.( 200.0, m1.metr )
+        # cap the (correct) very high METRs at cliff edges, and infinities
+        metr, weight = nonmissing_metrs( results, i; cap=METR_DENSITY_CAP )
         label, colour = if i == 1
             "Before", PRE_COLOUR
         else
             "After", POST_COLOUR
         end
-        density!( ax, m1.metr; label, weights=m1.weight, color=colour)
+        density!( ax, metr; label, weights=weight, color=colour)
     end
     if ! thumbnail
-        axislegend(;position = :rt)
+        axislegend(ax; position = :rt)
     end
     return ax
 end
@@ -403,10 +419,10 @@ function make_rate_bins(
     edges::AbstractVector,
 	rates::AbstractVector,
     bands::AbstractVector )
-    @assert all(rates .<= 1.0)
-    lr = length(rates) 
+    all(rates .<= 1.0) || throw(ArgumentError("tax rates must be fractions, not percentages; got $rates"))
+    lr = length(rates)
     lb = length(bands)
-    @assert (lr - lb) in 0:1
+    (lr - lb) in 0:1 || throw(ArgumentError("need as many bands as rates, or one fewer; got $lr rates and $lb bands"))
     cbands = deepcopy(bands)
     if lr > lb
         push!( cbands, typemax( eltype( bands )))
@@ -423,7 +439,8 @@ function make_rate_bins(
     rb = 1
 	colno = 2
     for i in 1:nbins
-        if (edges[i] >= cbands[rb]) # next shade
+        # stop after the last band, else we'd index past the end of `cbands` and `colmap`
+        if (rb <= length(cbands)) && (colno < length(colmap)) && (edges[i] >= cbands[rb]) # next shade
 	        rb += 1
 			colno += 1
         end
@@ -443,55 +460,37 @@ function draw_incomes_vs_bands!(
 	sysno::Int, 
 	measure::Symbol, 
 	colour :: String ) 
-	edges = collect(0:bandwidth:3000)
-	incs = deepcopy(results.income[sysno][!,measure])
-	positive_incs = incs.>0.0
-	incs = incs[ positive_incs ]
-	weight = results.income[sysno].weight[positive_incs]
-	ax = Axis( 
-		f[sysno,1], 
-		title=title, 
-		subtitle=subtitle,
-		xlabel="£s pw, in £$(gf0(bandwidth)) bands; shaded bands represent Scottish Income Tax bands.",
-		ylabel="Counts",
-		ytickformat = gft)
-	ratecols, colourmap = make_rate_bins( colour, edges, rates, bands )
-	incs = max.( 0.0, incs )
-	incs = min.(3000, incs )
-	h = hist!( ax, 
-		incs;
-		weights=weight,
-		bins=edges, 
-		color = ratecols )
-	mheight=10_000*bandwidth # arbitrary height for mean/med lines
-	mean = StatsBase.mean( incs, StatsBase.Weights( weight ))
-	median = StatsBase.median( incs, StatsBase.Weights( weight ))
-	v1 = lines!( ax, [mean,mean], [0, mheight]; color=:chocolate4, label="Mean £$(gf2(mean))", linestyle=:dash )
-	v2 = lines!( ax, [median,median], [0, mheight]; color=:grey16, label="Median £$(gf2(median))", linestyle=:dash )
-	axislegend(ax)
-	# draw the pseudo key top right
-	i = 2 # start at color 2 as in the graph since col1 is too light
-    ytext = mheight-12_000 # draw downwards - 8000 turns out to be roughly right for height
-    # 
-	for r in rates 
-		rs = r*100
-		text!( 2800, ytext; 
-			   text = "\u2588", 
-			   color=colourmap[i], 
-			   fontsize=40, 
-			   font = "Gill Sans" ) 
-		text!( 2900, ytext; 
-			   text = "$(rs)%", 
-			   color=:black, 
-			   fontsize=30, 
-			   font = "Gill Sans" ) 
-                
-		ytext -= 5000
-		i += 1
-	end
-    ylims!(ax, 0, 100_000) 
-    xlims!(ax, 0, edges[end])   
-	return ax, edges[end]
+    maxinc = 3000.0
+    edges = collect(0:bandwidth:maxinc)
+    positive_incs = results.income[sysno][!,measure] .> 0.0
+    incs = results.income[sysno][positive_incs,measure]
+    weight = results.income[sysno].weight[positive_incs]
+    ax = Axis(
+        f[sysno,1],
+        title=title,
+        subtitle=subtitle,
+        xlabel="£s pw, in £$(gf0(bandwidth)) bands; shaded bands represent Scottish Income Tax bands. Incomes over £$(gf0(maxinc)) not shown.",
+        ylabel="Counts",
+        ytickformat = gft)
+    ratecols, colourmap = make_rate_bins( colour, edges, rates, bands )
+    # incomes over `maxinc` fall outside the last bin, so Makie leaves them out
+    hist!( ax,
+        incs;
+        weights=weight,
+        bins=edges,
+        color = ratecols )
+    # mean and median of all positive taxable incomes, including those off the chart
+    mean = StatsBase.mean( incs, StatsBase.Weights( weight ))
+    median = StatsBase.median( incs, StatsBase.Weights( weight ))
+    vlines!( ax, [mean]; color=:chocolate4, label="Mean £$(gf2(mean))", linestyle=:dash )
+    vlines!( ax, [median]; color=:grey16, label="Median £$(gf2(median))", linestyle=:dash )
+    axislegend(ax; position=:rt)
+    # key to the band shading; colour 1 is skipped in the chart since it's too light
+    rate_keys = [PolyElement(color=colourmap[i+1]) for i in eachindex(rates)]
+    rate_labels = ["$(gf1(r*100))%" for r in rates]
+    axislegend(ax, rate_keys, rate_labels, "Tax rate"; position=:rc)
+    xlims!(ax, 0, edges[end])
+    return ax, edges[end]
 end
 
 function draw_tax_rates(
@@ -527,10 +526,7 @@ function draw_tax_rates(
         push!(r,rates[i])
         push!(r,rates[i])
     end
-    # @show r
-    # @show b
     r .*= 100
-    @assert length(b) == length(r)
     ylims!(ax, 0, 100)
     lines!(ax, b, r; color=colour, linewidth=3 )
     hidespines!(ax)
@@ -585,13 +581,16 @@ function draw_taxable_graph(
 end
 
 
-# convoluted way of making pairs of (0,-10),(0,10) for label offsets
-const OFFSETS = collect( Iterators.flatten(fill([(0,-10),(0,10)],50)))
+"""
+Label offsets for the budget constraint points, alternately below and above
+the point, so neighbouring labels don't overlap.
+"""
+label_offsets( n :: Integer ) = [isodd(i) ? (0,-10) : (0,10) for i in 1:n]
 
 function draw_bc( settings::Settings, title :: String, df1 :: DataFrame, df2 :: DataFrame; thumbnail=false )::Figure
     f = make_default_fig(;square=true, thumbnail=thumbnail )
-    nrows1,ncols1 = size(df1)
-    nrows2,ncols2 = size(df2)
+    nrows1 = size(df1,1)
+    nrows2 = size(df2,1)
     xmax = max( maximum(df1.gross), maximum(df2.gross))*1.1
     ymax = max( maximum(df1.net), maximum(df2.net))*1.1
     ymin = min( minimum(df1.net), minimum(df2.net))
@@ -606,8 +605,6 @@ function draw_bc( settings::Settings, title :: String, df1 :: DataFrame, df2 :: 
     end
     ylims!( ax, 0, ymax )
     xlims!( ax, -10, xmax )
-    precol = (PRE_COLOUR[1],1.0)
-    postcol = (POST_COLOUR[1],1.0)
     # diagonal gross=net
     lines!( ax, [0,xmax], [0, ymax]; color=:lightgrey)
     # bc pre lines
@@ -618,36 +615,16 @@ function draw_bc( settings::Settings, title :: String, df1 :: DataFrame, df2 :: 
     scatter!( ax, df2.gross, df2.net, markersize=5, color=POST_COLOUR_BOLD  )
     #  labels
     if ! thumbnail
-        scatter!( ax, df1.gross, df1.net; marker=df1.char_labels, marker_offset=OFFSETS[1:nrows1], markersize=15, color=PRE_COLOUR_BOLD,  )
-        scatter!( ax, df2.gross, df2.net; marker=df2.char_labels, marker_offset=OFFSETS[1:nrows2], markersize=15, color=POST_COLOUR_BOLD )
+        scatter!( ax, df1.gross, df1.net; marker=df1.char_labels, marker_offset=label_offsets(nrows1), markersize=15, color=PRE_COLOUR_BOLD,  )
+        scatter!( ax, df2.gross, df2.net; marker=df2.char_labels, marker_offset=label_offsets(nrows2), markersize=15, color=POST_COLOUR_BOLD )
     end
-    # b1 points
     if ! thumbnail
-        axislegend(;position = :rc)
+        axislegend(ax; position = :rc)
     end
     f
 end
 
 
-
-function draw_mr_hists( systems :: Vector, results :: NamedTuple; thumbnail=false )
-    f = make_default_fig(;thumbnail=thumbnail)
-    ax = Axis(f[1,1],
-        title="Marginal Effective Tax Rates",
-        xlabel=" METRs(%)",
-        ylabel="Freq" )
-    i = 0
-    for ind in results.indiv
-        i += 1
-        m1=ind[.! ismissing.(ind.metr),:]
-        m1.metr = Float64.( m1.metr ) # Coerce away from missing type.
-        # (correct) v. high MRs at cliff edges.
-        m1.metr = min.( 200.0, m1.metr )
-        density!( ax, m1.metr; label=systems[i].name, weights=m1.weight)
-    end
-    axislegend()
-    f
-end
 
 function draw_lorenz_curve!( f::Figure, popshare::AbstractVector, incshare_pre::AbstractVector, incshare_post::AbstractVector; row=1, col=1, thumbnail=false )::Axis
     ax, linewidth, labels = if thumbnail
@@ -669,14 +646,14 @@ function draw_lorenz_curve!( f::Figure, popshare::AbstractVector, incshare_pre::
     lines!(ax,ps,ispost; label=labels[2], color=POST_COLOUR_BOLD, linewidth = linewidth)
     lines!(ax,[0,1],[0,1]; color=:grey, linewidth=linewidth)
     if ! thumbnail
-        axislegend(;position = :rc)
+        axislegend(ax; position = :rc)
     end
     ax
 end
 
 function draw_lorenz_curve( popshare::AbstractVector, incshare_pre::AbstractVector, incshare_post::AbstractVector; row=1, col=1, thumbnail=false )
     f = make_default_fig(;thumbnail=thumbnail)
-    ax1 = draw_lorenz_curve!( f, popshare, incshare_pre, incshare_post, thumbnail=thumbnail )
+    draw_lorenz_curve!( f, popshare, incshare_pre, incshare_post; row, col, thumbnail )
     return f
 end
 
@@ -685,47 +662,40 @@ function draw_summary_graphs_v2( settings::Settings, data::NamedTuple, summary :
     ax1 = draw_lorenz_curve!( f,
         summary.quantiles[1][:,1], summary.quantiles[1][:,2], summary.quantiles[2][:,2] )
     ax2 = draw_deciles_barplot!( f, summary; row=1, col=2 )
+    measure = Symbol(string(settings.ineq_income_measure ))
     ax3 = Axis(f[2,1]; title="Income Distribution", xlabel="£s pw", ylabel="")
-    density!( ax3, data.indiv[1].eq_bhc_net_income;
+    density!( ax3, data.indiv[1][!,measure];
         weights=data.indiv[1].weight, label="Before", color=PRE_COLOUR )
-    density!( ax3, data.indiv[2].eq_bhc_net_income;
+    density!( ax3, data.indiv[2][!,measure];
         weights=data.indiv[2].weight, label="After", color=POST_COLOUR )
     if settings.do_marginal_rates
-        ax4 = Axis(f[2,2]; title="METRs", xlabel="%", ylabel="")
-        for i in 1:2
-            ind = data.indiv[i]
-            m1=ind[.! ismissing.(ind.metr),:]
-            m1.metr = Float64.( m1.metr ) # Coerce away from missing type.
-            m1.metr = min.( 200.0, m1.metr )
-            label, colour = if i == 1
-                "Before", PRE_COLOUR
-            else
-                "After", POST_COLOUR
-            end
-            density!( ax4, m1.metr; label, weights=m1.weight, color=colour)
-        end
+        draw_metrs_hist!( f, data; row=2, col=2 )
     end
     f
 end
 
 function fig_to_svg_string( f::Figure)::AbstractString
-   buf = IOBuffer()
-   show(buf, MIME"image/svg+xml"(), f)
-   return String(take!(buf))
+    buf = IOBuffer()
+    lock(RENDER_LOCK) do
+        show(buf, MIME"image/svg+xml"(), f)
+    end
+    return String(take!(buf))
 end
 
-#  TODO
+"""
+The graphs `construct_images` makes, with the call that draws each one.
+"""
 const AVAILABLE_GRAPHS = OrderedDict([
-        :summary_graphs => "",
-        :summary_graphs_v2 => "",
+        :summary_graphs => "draw_summary_graphs( settings, results, summary )",
+        :summary_graphs_v2 => "draw_summary_graphs_v2( settings, results, summary )",
         :taxable_graph => "draw_taxable_graph( settings, results, summary, sys )",
         :hbai => "draw_hbai_graphs( settings, results, summary )",
         :lorenz_curve => "draw_lorenz_curve( summary.quantiles[1][:,1], summary.quantiles[1][:,2], summary.quantiles[2][:,2]; thumbnail=false )",
-        :lorenz_curve_thumb => "draw_lorenz_curve( summary.quantiles[1][:,1], summary.quantiles[1][:,2], summary.quantiles[2][:,2]; thumbnail=false )",
+        :lorenz_curve_thumb => "draw_lorenz_curve( summary.quantiles[1][:,1], summary.quantiles[1][:,2], summary.quantiles[2][:,2]; thumbnail=true )",
         :deciles => "draw_deciles_barplot( summary; thumbnail=false )",
         :deciles_thumb => "draw_deciles_barplot( summary; thumbnail=true )",
-        :metrs => "draw_metrs_hist( results; thumbnail=false )",
-        :metrs2 => "draw_metrs_hist( results; thumbnail=false )",
+        :metrs => "draw_metrs( settings, results )",
+        :metrs2 => "draw_metrs2( settings, results )",
         :metrs_hist => "draw_metrs_hist( results; thumbnail=false )",
         :metrs_hist_thumb => "draw_metrs_hist( results; thumbnail=true )"])
 
@@ -748,7 +718,7 @@ function construct_images( settings::Settings, results::NamedTuple, summary::Nam
             ["svg", "png"] ),
         hbai = OneEntry(
             draw_hbai_graphs( settings, results, summary ),
-            "Comparison graphs of equilvalised income in bands, similar to DWP's HBAI report graph",
+            "Comparison graphs of equivalised income in bands, similar to DWP's HBAI report graph",
             ["svg", "png"] ),
         lorenz_curve = OneEntry(
             draw_lorenz_curve( summary.quantiles[1][:,1], summary.quantiles[1][:,2], summary.quantiles[2][:,2]; thumbnail=false ),
@@ -772,11 +742,11 @@ function construct_images( settings::Settings, results::NamedTuple, summary::Nam
             ["svg", "png"] ),
         metrs = OneEntry(
             draw_metrs( settings, results ),
-            "pre- and post- Marginal Effective Tax Rates (METRs) in 2% intervals",
+            "pre- and post- Marginal Effective Tax Rates (METRs) in 2% intervals, 2 graph version",
             ["svg", "png"] ),
         metrs2 = OneEntry(
             draw_metrs2( settings, results ),
-            "pre- and post- Marginal Effective Tax Rates (METRs) in 2% intervals, 2 graph version",
+            "pre- and post- Marginal Effective Tax Rates (METRs) in 1% intervals, on one graph",
             ["svg", "png"] ),
         metrs_hist_thumb = OneEntry(
             draw_metrs_hist( results; thumbnail=true ),
@@ -784,9 +754,14 @@ function construct_images( settings::Settings, results::NamedTuple, summary::Nam
             ["svg", "png"] ))
 end
 
+"""
+Save every figure in `figs` (from `construct_images`) to `dir` as `<name>.<ext>`.
+"""
 function dump_images( dir::String, figs :: NamedTuple; ext="svg" )
     for (k,v) in pairs( figs )
         fname = joinpath( dir, "$(k).$(ext)")
-        save( fname, v.data)
+        lock(RENDER_LOCK) do
+            save( fname, v.data)
+        end
     end
 end

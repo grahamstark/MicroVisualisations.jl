@@ -4,23 +4,22 @@ Constants and functions shared between all formats of table we support
 
 =#
 
-# FIXME these must ne standard defines somewhere?
+"Output format: HTML tables (Bootstrap classes)."
 struct MV_HTML end
+"Output format: Typst tables."
 struct MV_TYPST end
-struct MV_MARKDOWN end
-const AllFormats = Union{MV_MARKDOWN,MV_HTML,MV_TYPST}
+const AllFormats = Union{MV_HTML,MV_TYPST}
 to_ext( ::MV_HTML)="html"
 to_ext( ::MV_TYPST)="typ"
-to_ext( ::MV_MARKDOWN)="md"
 
 const DEFAULT_FONT = "Liberation Sans Narrow" # "Urbanist"
 
 # colo[u]rs for cell backgrounds, borrowed from standard Bootstrap 5.
-BG_WHITE = "#ffffff"
-BG_BLACK = "#000000"
-BG_NEUTRAL = "#e2e3e5" # Boodstrap 5 secondary
-BG_WORSEN = "#f8d7da" # danger
-BG_IMPROVE = "#d1e7dd" # success
+const BG_WHITE = "#ffffff"
+const BG_BLACK = "#000000"
+const BG_NEUTRAL = "#e2e3e5" # Bootstrap 5 secondary
+const BG_WORSEN = "#f8d7da" # danger
+const BG_IMPROVE = "#d1e7dd" # success
 
 const GOOD_COLOUR = colorant"seagreen"
 const BAD_COLOUR = colorant"firebrick"
@@ -58,20 +57,6 @@ function crosstab_fm(v, r, c)
     end
 end
 
-"""
-html version - wrap crosstab_fm output in a span that allows retrieval of row/col - so e.g. we
-can pop up examples of changed hhlds in cells
-FIXME doesn't work - html tags escaped
-"""
-function html_id_crosstab_fm(v, r, c)
-    s = crosstab_fm(v, r, c)
-    return if c in [1,2] || r in [1,2] || s == "-"
-        s
-    else
-        "<span data-row='$r' data-col='$c'>$s</span>"
-    end
-end
-
 const COST_UP_GOOD = [1,1,1,1,1,-1,-1,-1,-1,-1,-1,-1,1]
 
 """
@@ -81,7 +66,6 @@ function midstring(s,len)
     l1 = len÷2
     l2 = len - l1 - 1
     r = [fill("",l1)...,s,fill("",l2)...]
-    @assert length(r) == len "length(r) $(length(r)) != len=$len "
     return r
 end
 
@@ -106,12 +90,12 @@ end
 """
 Typst colo[u]r string from a css colo[u]r e.g.:
 
-TransTables.rgbstr( "#cc0823") -> "rgb( 80%, 3%, 14%)"
+rgbstr( "#cc0823") -> "rgb( 80%, 3%, 14%)"
 """
 function rgbstr( hex :: String )::String
 
     function topct( x )
-        format(100*(parse( Int, x; base=16) / 256),precision=0)
+        format(100*(parse( Int, x; base=16) / 255),precision=0)
     end
 
     r = topct(hex[2:3])
@@ -139,19 +123,6 @@ function fixup_transitions_matrix( indf :: DataFrame )::DataFrame
 end
 
 """
-FIXME not used anymore since we now produce the crosstab in ScotBen the right way around.
-Switch one of our crosstab dataframes from good->bad to bad->good, preserving the totals row/col and the 1st row/col.
-returns a copy, rather than changing in-place.
-"""
-function reverse_crosstab( df :: AbstractDataFrame )::DataFrame
-    nrows,ncols = size(df)
-    @assert nrows == ncols-1
-    #nr1 = nrows - 1 # so we can skip totals row
-    # so reverse each row skipping 1st 2 (labels) and reverse all but cols 1,2,last
-    return reverse(df,1,nrows-1)[!,[1,ncols-1:-1:2...,ncols]]
-end
-
-"""
 * delete 'not computed' row and col - 1st data col (2nd overall) & 1st row
 * delete 'less than 0' col at end if it's all zeros
 * check the sums of the last-but-one row&col
@@ -160,13 +131,12 @@ function cleanup_mr_crosstab(dfc :: AbstractDataFrame )
     df = deepcopy(dfc)
     # delete 'not computed' row and col - 1st data col (2nd overall) & 1st row
     ncsum = df[1,end] # total not computed - save before we delete
-    @show ncsum
     select!(df,Not(2))
     deleteat!(df,1)
     l = size(df)[2]
-    # optionally delete 'less than 0' col at end if it's all zeros
-    #check the sums of the last-but-one row&col
-    if (df[end-1,end]+df[end-1,end]) == 0
+    # optionally delete 'less than 0' row and col at end if they're all zeros:
+    # check the row total and the column total
+    if (df[end-1,end] == 0) && (df[end,end-1] == 0)
         select!(df,Not(l-1))
         deleteat!(df,l-2)
     end

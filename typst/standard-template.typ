@@ -36,11 +36,13 @@
 
 #figure( caption: "Gainers & Losers by Income Decile (counts of people)")[#include("dec_gl.typ")]
 
-#figure( caption: "Gainers & Losers by Number of Children in the Household (counts of all people in the household)")[#include("dec_gl.typ")]
+#figure( caption: "Gainers & Losers by Number of Children in the Household (counts of all people in the household)")[#include("children_gl.typ")]
+
+#figure( caption: "Gainers & Losers by Region (counts of people)")[#include("reg_gl.typ")]
 
 == Work Incentives - Marginal Effective Tax Rates(METRs) <sec:work-incentives>
 
-METRs are the % of the next £1 you earn that you get to keep, after taxes are paid and means-tested benefits withdrawn. A METR of 100% means you keep none of the next £1; 0% means
+METRs are the % of the next £1 you earn that is taken away, through taxes paid and means-tested benefits withdrawn. A METR of 100% means you keep none of the next £1; 0% means
 you keep all of it. Figures are for the working-age population only, though they include sick and disabled people, homemakers, students, and the unemployed.
 
 #figure(image( "metrs2.svg"),caption:"Marginal Effective Tax Rates (METRs).")
