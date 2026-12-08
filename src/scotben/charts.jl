@@ -70,7 +70,13 @@ function metr_series( o :: RunOutput, sysno :: Int, bandwidth )
     edges = collect( 0:bandwidth:METR_HIST_MAX )
     metr, weight = nonmissing_metrs( o.results, sysno; floor=0.0 )
     counts = Generic.weighted_bins( metr, weight, edges )
-    return edges, counts, mean( metr, Weights( weight )), median( metr, Weights( weight ))
+
+    mean_metr = o.summary.metrs[sysno].mean
+    med_metr = o.summary.metrs[sysno].mean
+    # WAS: - counts large ones in 
+    # mean( metr, Weights( weight ))
+    # median( metr, Weights( weight ))
+    return edges, counts, mean_metr, med_metr
 end
 
 metr_xlabel( bandwidth ) = "Marginal Effective Tax Rates (METRS) (%) in $(bandwidth)% bands. Negative METRs shown at 0%; METRs of $(gf0(METR_HIST_MAX))% or more not shown."
