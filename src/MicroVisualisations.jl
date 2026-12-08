@@ -27,7 +27,7 @@ using ScottishTaxBenefitModel.ExampleHelpers
 using ScottishTaxBenefitModel.ExampleHouseholdGetter
 using ScottishTaxBenefitModel.GeneralTaxComponents
 using ScottishTaxBenefitModel.ModelHousehold
-using ScottishTaxBenefitModel.HTMLLibs
+# using ScottishTaxBenefitModel.HTMLLibs
 
 using ScottishTaxBenefitModel.Monitor
 using ScottishTaxBenefitModel.Results
