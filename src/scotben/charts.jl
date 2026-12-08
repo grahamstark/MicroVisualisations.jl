@@ -70,12 +70,8 @@ function metr_series( o :: RunOutput, sysno :: Int, bandwidth )
     edges = collect( 0:bandwidth:METR_HIST_MAX )
     metr, weight = nonmissing_metrs( o.results, sysno; floor=0.0 )
     counts = Generic.weighted_bins( metr, weight, edges )
-
     mean_metr = o.summary.metrs[sysno].mean
-    med_metr = o.summary.metrs[sysno].mean
-    # WAS: - counts large ones in 
-    # mean( metr, Weights( weight ))
-    # median( metr, Weights( weight ))
+    med_metr = o.summary.metrs[sysno].median 
     return edges, counts, mean_metr, med_metr
 end
 
