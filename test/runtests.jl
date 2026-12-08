@@ -133,6 +133,31 @@ end
     @test all( s -> all( occursin( "<svg", x ) for x in s ), svgs )
 end
 
+@testset "chart reference lines match the summary" begin
+    # the value of the reference line whose label starts with `prefix`
+    function line( chart, prefix )
+        ls = filter( r -> startswith( r.label, prefix ), chart.reflines )
+        @test length( ls ) == 1
+        return only( ls ).value
+    end
+    data = mv.construct_chart_data( settings, results, summary, sys; which=[:metrs, :metrs2, :hbai] )
+    for sysno in 1:2
+        m = summary.metrs[sysno]
+        # METR means are taken from ScotBen, which leaves out the near-infinite
+        # METRs at cliff edges; a mean over all of them runs to thousands of %
+        @test line( data.metrs.panels[sysno,1], "Mean" ) ≈ m.mean
+        @test line( data.metrs.panels[sysno,1], "Median" ) ≈ m.median
+        pp = sysno == 1 ? "Pre" : "Post"
+        @test line( data.metrs2.panels[1,1], "Mean - $pp" ) ≈ m.mean
+        @test line( data.metrs2.panels[1,1], "Median - $pp" ) ≈ m.median
+        @test m.mean < 200
+        ih = summary.income_hists[sysno]
+        @test line( data.hbai.panels[sysno,1], "Mean" ) ≈ ih.mean
+        @test line( data.hbai.panels[sysno,1], "Median" ) ≈ ih.median
+        @test line( data.hbai.panels[sysno,1], "60% of median" ) ≈ 0.6 * ih.median
+    end
+end
+
 # a run without marginal rates or SFC results, and graphs without the systems or results
 no_metrs = merge( summary, (; metrs=[], metrs_df=DataFrame()))
 no_sfc = merge( results, (; behavioural_results=DataFrame[] ))
