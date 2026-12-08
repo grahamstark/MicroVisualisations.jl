@@ -1,44 +1,44 @@
+"""
+Tables and graphs for ScotBen runs.
+
+The package is in two parts:
+
+* `MicroVisualisations.Generic` (`src/generic/`) knows nothing about ScotBen:
+  table and chart data types, and renderers to HTML, Typst and Makie.
+* the ScotBen adapter (`src/scotben/`, the rest of this module) turns
+  ScotBen's results and summaries into those types, and decides which tables
+  and graphs a run can make.
+
+The entry points are `construct_tables`, `construct_images`, `phunpackify`
+and `format_headline_numbers`.
+
+Thread safety: always pass the axis to Makie calls, render through
+`Generic.RENDER_LOCK`, and never change the results or summary data passed
+in. See `src/generic/makie-charts.jl`.
+"""
 module MicroVisualisations
-#=
 
-TODO pdfs of individual tables are messed up; add directory of outputs, add BCs.
+include( "generic/Generic.jl" )
+using .Generic
+import .Generic: render, fig_to_svg_string, dump_images, dump_tables,
+    fc, fm, fpw, gf0, gf1, gf2,
+    PRE_COLOURS, POST_COLOURS, PRE_COLOUR, POST_COLOUR, PRE_COLOUR_BOLD, POST_COLOUR_BOLD
 
-Thread safety: see the note at the top of graphics-generation.jl. In short,
-always pass the axis to Makie calls, render through RENDER_LOCK, and never
-change the results or summary data passed in.
-=#
-using ZipFile
-
-using Colors
+using CairoMakie
 using DataFrames
 using DataStructures
 using Format
-using CairoMakie
+using PrettyTables
 using Random
 using StatsBase
-using PrettyTables
-using Typstry
 
 using ScottishTaxBenefitModel
-
 using ScottishTaxBenefitModel.BCCalcs
 using ScottishTaxBenefitModel.Definitions
-using ScottishTaxBenefitModel.ExampleHelpers
-using ScottishTaxBenefitModel.ExampleHouseholdGetter
-using ScottishTaxBenefitModel.GeneralTaxComponents
-using ScottishTaxBenefitModel.ModelHousehold
-# using ScottishTaxBenefitModel.HTMLLibs
-
-using ScottishTaxBenefitModel.Monitor
-using ScottishTaxBenefitModel.Results
-using ScottishTaxBenefitModel.Runner
 using ScottishTaxBenefitModel.RunSettings
-using ScottishTaxBenefitModel.SimplePovertyCounts
-using ScottishTaxBenefitModel.SingleHouseholdCalculations
+using ScottishTaxBenefitModel.SimplePovertyCounts: GroupPoverty
 using ScottishTaxBenefitModel.STBOutput
-using ScottishTaxBenefitModel.STBParameters
 using ScottishTaxBenefitModel.Utils
-using ScottishTaxBenefitModel.Weighting
 
 export
     AVAILABLE_GRAPHS,
@@ -46,81 +46,32 @@ export
     AVAILABLE_TABLES,
     MV_HTML,
     MV_TYPST,
+    available_graphs,
+    available_tables,
+    construct_chart_data,
     construct_images,
+    construct_table_data,
     construct_tables,
     dump_images,
     dump_tables,
+    fig_to_svg_string,
     format_headline_numbers,
+    phunpackify,
     run_settings_to_df
 
-const MICRO_DIR      = joinpath(dirname(pathof(MicroVisualisations)),".." )
+const MICRO_DIR = joinpath( dirname( pathof( MicroVisualisations )), ".." )
 
-struct OneEntry
-    data
-    description :: String
-    formats :: Vector{String}
-end
+const AVAILABLE_OTHER_ITEMS = OrderedDict([
+    :headline_numbers => "A summary of headline numbers."])
 
-include( "misc-constants.jl")
-include( "tables-common.jl")
-include( "standard-formats.jl")
-
-include( "summary-dataframe-conversions.jl")
-include( "html-tables.jl")
-include( "typst-tables.jl")
-
-include( "table-generation.jl")
-include( "graphics-generation.jl")
-include( "other-formats-generation.jl")
-
-#=
-Write everything (except BCs.. ) into a working directory, generate PDFs of the typst bits create a zipfile of everything.
-@return path to the zipfile and working directory
-TODO: pdfs of individual tables are messed up; add directory of outputs, add BCs.
-=#
-function phunpackify(
-    settings::Settings,
-    graphics :: NamedTuple,
-    typst_tables :: NamedTuple,
-    html_tables :: NamedTuple,
-    summary::NamedTuple )::Tuple
-    outdir = isnothing( settings.output_dir) ? tempdir() : settings.output_dir
-    path = joinpath( outdir, basiccensor( settings.run_name ), randstring(30))
-    mkpath( path )
-    # chdir( path )
-    STBOutput.dump_summaries( path, settings, summary )
-    dump_images( path, graphics )
-    dump_tables( path, typst_tables, MV_TYPST())
-    dump_tables( path, html_tables, MV_HTML())
-    # each table to pdf via typst
-    for (k,v) in pairs( typst_tables )
-        tpath = joinpath( path, "$(k).typ" )
-        cmd = TypstCommand( ["compile", tpath] )
-        run(cmd)
-    end
-    # big standard output file
-    mainout = joinpath( path, "main-output.typ")
-    cp( joinpath( MICRO_DIR, "typst", "standard-template.typ"), mainout, force=true )
-    cmd = TypstCommand(["compile", mainout] )
-    run(cmd)
-    zipname = "alloutput.zip"
-    zippath = joinpath( path, zipname )
-    z = ZipFile.Writer(zippath)
-    try
-        for fp in readdir( path; join=true )
-            # skip the zip file itself, which `readdir` now lists, and any directories
-            (basename(fp) == zipname || !isfile(fp)) && continue
-            zf = ZipFile.addfile(z, basename(fp))
-            write(zf, read(fp))
-        end
-    finally
-        close(z)
-    end
-    return path, zippath
-end
+include( "scotben/registry.jl" )
+include( "scotben/table-data.jl" )
+include( "scotben/tables.jl" )
+include( "scotben/charts.jl" )
+include( "scotben/output.jl" )
 
 function __init__()
     CairoMakie.activate!(type = "svg")
-end 
+end
 
 end
