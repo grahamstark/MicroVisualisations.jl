@@ -145,3 +145,107 @@ That is this file.
   * building only the charts a request needs;
   * tighter compat entries;
   * the generic split and client-side graphics, both on hold.
+
+
+## Part 1: MicroVisualisations
+
+### 1. Missing inputs, and less dependence on ScotBen
+
+> **User:** Thank you for working on MicroVisualisations. I know you mentioned this, but I see what you mean now about the table output routine failing if some of the tables in the function's inputs don't exist. Maybe we should have another iteration at this, adding in this and also your suggestions for minimising the dependencies on ScotBen?
+
+**Claude** restructured the package into two layers.
+
+* **A generic layer, `MicroVisualisations.Generic`, with no ScotBen imports.** A test checks this.
+  * **Tables:** typed table data (`ComparisonTable`, `GainLoseTable`, `TransitionTable`, `LabelledTable`, `BudgetConstraintTable`, …), each with `render(t, MV_HTML())` and `render(t, MV_TYPST())`.
+  * **Charts:** typed chart data (`HistogramChart`, `DensityChart`, `BarChart`, `LorenzChart`, `BudgetConstraintChart`, …), drawn with `render(ChartGrid)`, which returns a Makie figure.
+  * **Reports:** `write_report` dumps the tables and charts, compiles the Typst report and zips the lot.
+* **A ScotBen adapter, which wraps a run as `RunOutput(settings, results, summary, systems)`.**
+  * Each table and graph is registered as an `ItemSpec(description, needs, build)`. `needs` lists what the item requires: `:results`, `:metrs`, `:sfc` or `:systems`.
+  * The requirements are checked against the data, not the settings.
+  * With no list of items requested, everything available is produced, and items whose inputs are missing are left out.
+  * Asking explicitly for an item that can't be made throws an `ArgumentError` saying what's missing, in line with the no-return-codes rule.
+* **The Typst template** reads a generated `available.typ` and wraps each section in `#if has(...)`, so missing items drop out of the PDF.
+* **The API's entry points kept their signatures:** `construct_tables`, `construct_images`, `phunpackify`, `format_headline_numbers` and `fig_to_svg_string`.
+
+A side effect: `drop_zero_rows` now keeps the "up is good" flags lined up with the rows, which fixes the old misaligned colours in the costs table.
+
+> **User:** Thank you. We seem to be having network errors on this laptop, sorry
+
+The full test suite passed after one fix to a test comparison (a `setdiff` result needed `collect`).
+
+### 2. Notes, branch, push
+
+> **User:** could you write these notes into the package docs/ directory, please?
+
+**Claude** wrote `docs/structure.md` (an architecture guide) and `docs/claude_restructure_2026-12-08.md` (session notes).
+
+> **User:** Thanks. On committing, could we make a new branch claude-dev and commit to that, please? This is quite a big change and it would be useful to do some compares with the original before going all-in.
+
+> **User:** push the claude-dev branch please
+
+Done.
+
+### 3. The mean METR, as an exercise
+
+> **User:** Looks excellent, except the mean marginal rate is 100x too big. Can you talk me through where that might be? Let me change it as an exercise
+
+**Claude** explained where to look without changing anything.
+
+* ScotBen stores METRs as percentages.
+* Near cliff edges some METRs are close to infinite, and ScotBen leaves out |METR| ≥ 200 from its own means.
+* The new chart code's reference line took a plain weighted mean that included those values.
+
+> **User:** I just used the mean and median MR from ScotBen. Looks fine. Thanks: changing something in the new version is a good exercise from me.
+
+> **User:** for me, even
+
+**Claude** noticed that the median line was also set from `.mean`.
+
+> **User:** Oops fixed that, By all means add a test.
+
+> **User:** commit and push the test when it passes
+
+**Claude** added a test that the chart reference lines match ScotBen's summary figures, then committed and pushed it once it passed.
+
+### 4. A better METR presentation
+
+> **User:** The metrs table was largely replaced by the complicated metrs transitions table.
+
+> **User:** The transitions table is hard to read even for me, and I wrote it. I'm open for suggestions for a better approach or a better presentation.
+
+**Claude** suggested two charts:
+
+1. A histogram of each person's *change* in METR, centred on zero and coloured by direction, with "higher", "about the same" and "lower" counts.
+2. Mean METRs before and after by income decile, as grouped bars.
+
+It also noted a ScotBen bug: `METR_TABLE_BREAKS` is in descending order, which breaks `fit(Histogram)`, so the METR table's bands are all zero. Graham's code wasn't changed.
+
+> **User:** Could you mock up the charts please?
+
+**Claude** made the mock-ups from a fresh dummy run. The first version hid the "about the same" people inside a red bar, so the bins were re-centred on zero (−51:2:51) and given labelled ticks.
+
+> **User:** I like both of those graphs. Could you add them please?
+
+**Claude** added:
+
+* in the generic layer:
+  * a `GroupedBarChart` type and its Makie drawing;
+  * an optional `xticks` setting on `HistogramChart`;
+* in the ScotBen adapter:
+  * `paired_metrs`, which pairs each person's METRs before and after, leaving out cliff-edge values as ScotBen does;
+  * `metrs_change_chart` and `metrs_by_decile_chart`, registered as the `metrs_change` and `metrs_by_decile` graphs;
+* the template entries and tests.
+
+All 177 checks passed, and the two charts appear in the PDF as figures 3 and 4.
+
+> **User:** please push
+
+Committed and pushed as `0be6516`.
+
+> **User:** Now we have the graphs I'm ok with my big metrs table, thanks. Delete the old test files please. With that, I think we're done here for now.
+
+**Claude** removed `test/generation-functions.jl`, `test/output-tests-2.jl` and `test/typst-tests.jl`, after checking that nothing loaded them.
+
+> **User:** commit and push please
+
+Pushed as `46b8bd9`.
