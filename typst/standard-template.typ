@@ -52,6 +52,10 @@
 METRs are the % of the next £1 you earn that is taken away, through taxes paid and means-tested benefits withdrawn. A METR of 100% means you keep none of the next £1; 0% means
 you keep all of it. Figures are for the working-age population only, though they include sick and disabled people, homemakers, students, and the unemployed.
 
+#if has("metrs_change") [#figure(image( "metrs_change.svg"), caption:"Change in each person's METR.")]
+
+#if has("metrs_by_decile") [#figure(image( "metrs_by_decile.svg"), caption:"Mean METRs by income decile.")]
+
 #if has("metrs2") [#figure(image( "metrs2.svg"),caption:"Marginal Effective Tax Rates (METRs).")]
 
 #if has("metrs_hist") [#figure( image("metrs_hist.svg"), caption:"Marginal Effective Tax Rates (METRs).")]

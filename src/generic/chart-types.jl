@@ -175,6 +175,8 @@ Base.@kwdef struct HistogramChart
     yticklabels :: Bool = true
     thousands_ticks :: Bool = true
     xmax :: Union{Nothing,Float64} = nothing
+    "x tick positions; `nothing` for Makie's default"
+    xticks :: Union{Nothing,Vector{Float64}} = nothing
 end
 
 "Weighted values for a density plot. This one holds microdata."
@@ -201,6 +203,36 @@ Base.@kwdef struct BarChart
     ylabel :: String = ""
     "the y axis always runs from at least -minspan to minspan"
     minspan :: Float64 = 1.0
+end
+
+"""
+    GroupedBarChart( categories, series; labels, colours, ... )
+
+Bars side by side for each category, one bar per series: e.g. the mean of
+something by decile, before and after. `series[j][i]` is the value of series
+`j` in category `i`. With `bar_labels`, each bar is labelled with its value
+(formatted by `label_format`).
+"""
+Base.@kwdef struct GroupedBarChart
+    categories :: Vector{String}
+    series :: Vector{Vector{Float64}}
+    labels :: Vector{String}
+    colours :: Vector
+    title :: String = ""
+    subtitle :: String = ""
+    xlabel :: String = ""
+    ylabel :: String = ""
+    bar_labels :: Bool = true
+    label_format :: Function = gf0
+    legend_position :: Symbol = :lt
+    function GroupedBarChart( categories, series, labels, colours, title, subtitle, xlabel, ylabel, bar_labels, label_format, legend_position )
+        n = length( categories )
+        all( s -> length( s ) == n, series ) ||
+            throw( DimensionMismatch( "every series needs one value per category ($n); got lengths $(length.(series))" ))
+        (length( labels ) == length( series ) && length( colours ) == length( series )) ||
+            throw( DimensionMismatch( "$(length(series)) series, $(length(labels)) labels and $(length(colours)) colours" ))
+        new( string.( categories ), series, string.( labels ), colours, title, subtitle, xlabel, ylabel, bar_labels, label_format, legend_position )
+    end
 end
 
 """
@@ -237,7 +269,7 @@ Base.@kwdef struct BudgetConstraintChart
     linewidth :: Int = 2
 end
 
-const AnyChart = Union{HistogramChart,DensityChart,BarChart,LorenzChart,BudgetConstraintChart}
+const AnyChart = Union{HistogramChart,DensityChart,BarChart,GroupedBarChart,LorenzChart,BudgetConstraintChart}
 
 """
     ChartGrid( panels; shape=:normal, thumbnail=false, linkx=[], linky=[] )

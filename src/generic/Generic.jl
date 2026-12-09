@@ -46,6 +46,7 @@ export
     ChartGrid,
     DensityChart,
     DensitySeries,
+    GroupedBarChart,
     HistSeries,
     HistogramChart,
     LorenzChart,

@@ -119,6 +119,85 @@ function metrs_density( o :: RunOutput; thumbnail=false )::DensityChart
         DensityChart(; series, title="METRs", xlabel="%" )
 end
 
+"""
+Each working-age person's METR before and after, with their weight and
+their income decile before the change. Only people with a METR in both
+systems are included, and, as in ScotBen's own METR means, not those at a
+cliff edge (a METR of `METR_DENSITY_CAP` or more, either way) in either.
+"""
+function paired_metrs( o :: RunOutput )::NamedTuple
+    i1, i2 = o.results.indiv[1], o.results.indiv[2]
+    i1.pid == i2.pid || throw(ArgumentError("the pre and post individual frames aren't in the same order"))
+    keep = .!ismissing.( i1.metr ) .& .!ismissing.( i2.metr )
+    keep[keep] .&= (abs.( i1.metr[keep] ) .< METR_DENSITY_CAP) .& (abs.( i2.metr[keep] ) .< METR_DENSITY_CAP)
+    return (;
+        pre = Float64.( i1.metr[keep] ),
+        post = Float64.( i2.metr[keep] ),
+        weight = Float64.( i1.weight[keep] ),
+        decile = i1.decile[keep] )
+end
+
+"Mean METR by income decile (from before the change), before and after."
+function metrs_by_decile_chart( o :: RunOutput )::GroupedBarChart
+    p = paired_metrs( o )
+    decs = 1:10
+    function mean_by( m, d )
+        in_d = p.decile .== d
+        any( in_d ) || throw(ArgumentError("no working-age people with METRs in decile $d"))
+        return mean( m[in_d], Weights( p.weight[in_d] ))
+    end
+    return GroupedBarChart(;
+        categories = string.( decs ),
+        series = [[mean_by( p.pre, d ) for d in decs], [mean_by( p.post, d ) for d in decs]],
+        labels = ["Before", "After"],
+        colours = [PRE_COLOUR_BOLD, POST_COLOUR_BOLD],
+        title = "Mean Marginal Effective Tax Rate by Income Decile",
+        subtitle = "Working-age people; deciles of equivalised income before the change",
+        xlabel = "Decile",
+        ylabel = "Mean METR (%)" )
+end
+
+"A change in METR smaller than this (percentage points) counts as no change."
+const METR_CHANGE_TOL = 1.0
+
+"Changes in METR beyond ± this (percentage points) go in the end bars."
+const METR_CHANGE_MAX = 50.0
+
+"""
+Histogram of each working-age person's change in METR, in 2-point bands
+centred on zero: red where it rose, grey within `METR_CHANGE_TOL` points,
+green where it fell. The key gives the numbers of people in each group.
+"""
+function metrs_change_chart( o :: RunOutput )::HistogramChart
+    p = paired_metrs( o )
+    Δ = p.post .- p.pre
+    # bands centred on 0, so the middle bar is "about the same"
+    edges = collect( -(METR_CHANGE_MAX+1):2:(METR_CHANGE_MAX+1) )
+    top = METR_CHANGE_MAX + 1 - 1e-6
+    counts = Generic.weighted_bins( clamp.( Δ, -top, top ), p.weight, edges )
+    up = sum( p.weight[Δ .>= METR_CHANGE_TOL] )
+    down = sum( p.weight[Δ .< -METR_CHANGE_TOL] ) # as the bars: [-1,1) is grey
+    same = sum( p.weight ) - up - down
+    worse, same_col, better = (:firebrick, 0.7), (:grey60, 0.7), (:seagreen, 0.7)
+    centres = (edges[1:end-1] .+ edges[2:end]) ./ 2
+    colours = [c > 0 ? worse : c < 0 ? better : same_col for c in centres]
+    mil( v ) = gf1( v / 1e6 ) * "m"
+    meanΔ = mean( Δ, Weights( p.weight ))
+    return HistogramChart(;
+        series = [HistSeries( edges, counts, colours )],
+        reflines = [RefLine( "Average change $(gf1(meanΔ)) points", meanΔ; colour=:black )],
+        key = Pair{String,Any}[
+            "Higher: $(mil(up)) people" => worse,
+            "About the same: $(mil(same))" => same_col,
+            "Lower: $(mil(down))" => better],
+        key_title = "METR after the change",
+        title = "Change in Marginal Effective Tax Rates",
+        subtitle = "Working-age people; after minus before, in 2-point bands. Changes beyond ±$(gf0(METR_CHANGE_MAX)) points are in the end bars",
+        xlabel = "Change in METR (percentage points)",
+        ylabel = "People",
+        xticks = collect( -METR_CHANGE_MAX:10:METR_CHANGE_MAX ))
+end
+
 "Change in mean income by decile, in £pw or %."
 function deciles_chart( summary :: NamedTuple; percentages=false, thumbnail=false )::BarChart
     d1 = summary.deciles[1][:, 4]
@@ -228,6 +307,10 @@ const GRAPHS = OrderedDict{Symbol,ItemSpec}(
     :metrs2 => ItemSpec( "pre- and post- Marginal Effective Tax Rates (METRs) in 1% intervals, on one graph", [:results, :metrs], metrs2_grid ),
     :metrs_hist => ItemSpec( "Density Plot of pre- and post- Marginal Effective Tax Rates (METRs)", [:results, :metrs],
         o -> ChartGrid( metrs_density( o ))),
+    :metrs_by_decile => ItemSpec( "Mean Marginal Effective Tax Rates (METRs) by income decile, before and after", [:results, :metrs],
+        o -> ChartGrid( metrs_by_decile_chart( o ))),
+    :metrs_change => ItemSpec( "Histogram of each person's change in Marginal Effective Tax Rate (METR)", [:results, :metrs],
+        o -> ChartGrid( metrs_change_chart( o ))),
     :metrs_hist_thumb => ItemSpec( "Density Plot of pre- and post- Marginal Effective Tax Rates (METRs), thumbnail version", [:results, :metrs],
         o -> ChartGrid( metrs_density( o; thumbnail=true ); thumbnail=true )))
 

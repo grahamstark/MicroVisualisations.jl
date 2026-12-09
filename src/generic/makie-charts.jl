@@ -34,7 +34,8 @@ function draw!( gp, c :: HistogramChart )::Axis
         xlabel=c.xlabel,
         ylabel=c.ylabel,
         yticklabelsvisible=c.yticklabels,
-        ytickformat=(c.thousands_ticks ? gft : Makie.automatic ))
+        ytickformat=(c.thousands_ticks ? gft : Makie.automatic ),
+        xticks=(isnothing( c.xticks ) ? Makie.automatic : c.xticks ))
     for s in c.series
         centres = (s.edges[1:end-1] .+ s.edges[2:end]) ./ 2
         barplot!( ax, centres, s.counts;
@@ -86,6 +87,26 @@ function draw!( gp, c :: BarChart )::Axis
     ax = Axis( gp; title=c.title, ylabel=c.ylabel, xlabel=c.xlabel )
     ylims!( ax, min( -c.minspan, minimum( c.values )), max( c.minspan, maximum( c.values )))
     barplot!( ax, c.values )
+    return ax
+end
+
+function draw!( gp, c :: GroupedBarChart )::Axis
+    ncat = length( c.categories )
+    ax = Axis( gp; title=c.title, subtitle=c.subtitle, xlabel=c.xlabel, ylabel=c.ylabel,
+        xticks=(1:ncat, c.categories) )
+    nser = length( c.series )
+    x = repeat( 1:ncat, nser )
+    group = repeat( 1:nser; inner=ncat )
+    values = reduce( vcat, c.series )
+    colours = reduce( vcat, [fill( col, ncat ) for col in c.colours] )
+    if c.bar_labels
+        barplot!( ax, x, values; dodge=group, color=colours, bar_labels=:y, label_formatter=c.label_format )
+    else
+        barplot!( ax, x, values; dodge=group, color=colours )
+    end
+    lo, hi = min( 0.0, minimum( values )), max( 0.0, maximum( values ))
+    ylims!( ax, lo * 1.15, hi * 1.15 ) # room for the bar labels
+    axislegend( ax, [PolyElement( color=col ) for col in c.colours], c.labels; position=c.legend_position )
     return ax
 end
 

@@ -57,6 +57,11 @@ const G = mv.Generic
     @test all( s -> occursin( "<svg", s ), svgs )
     @test_throws ArgumentError G.ChartGrid( [hist nothing]; linkx=[[(1,1),(1,2)]] )
     @test_throws DimensionMismatch G.HistSeries( edges, rand(5), :red )
+    gb = G.GroupedBarChart(; categories=["1","2","3"], series=[[1.0,2,3],[2.0,3,1]],
+        labels=["Before","After"], colours=[:blue,:orange] )
+    @test G.render( gb ) isa Figure
+    @test_throws DimensionMismatch G.GroupedBarChart(; categories=["1","2"], series=[[1.0,2,3]],
+        labels=["Before"], colours=[:blue] )
 end
 
 using ScottishTaxBenefitModel
@@ -133,6 +138,21 @@ end
     @test all( s -> all( occursin( "<svg", x ) for x in s ), svgs )
 end
 
+@testset "METR change and decile charts" begin
+    data = mv.construct_chart_data( settings, results, summary, sys; which=[:metrs_change, :metrs_by_decile] )
+    p = mv.paired_metrs( mv.RunOutput( settings, results, summary, sys ))
+    ch = data.metrs_change.panels[1,1]
+    # every person with a METR is in some bar, and the bars are centred on 0
+    @test sum( ch.series[1].counts ) ≈ sum( p.weight )
+    edges = ch.series[1].edges
+    @test any( i -> edges[i] < 0 < edges[i+1] && edges[i] ≈ -edges[i+1], 1:length(edges)-1 )
+    # the average change line is the weighted mean change
+    @test only( ch.reflines ).value ≈ sum( (p.post .- p.pre) .* p.weight ) / sum( p.weight )
+    dec = data.metrs_by_decile.panels[1,1]
+    @test dec.categories == string.( 1:10 )
+    @test all( s -> all( v -> -mv.METR_DENSITY_CAP < v < mv.METR_DENSITY_CAP, s ), dec.series )
+end
+
 @testset "chart reference lines match the summary" begin
     # the value of the reference line whose label starts with `prefix`
     function line( chart, prefix )
@@ -183,7 +203,7 @@ no_sfc = merge( results, (; behavioural_results=DataFrame[] ))
 
     graphs = mv.construct_images( settings, results, no_metrs )
     @test :taxable_graph ∉ keys( graphs ) # no systems
-    @test isempty( intersect( keys( graphs ), [:metrs, :metrs2, :metrs_hist, :metrs_hist_thumb] ))
+    @test isempty( intersect( keys( graphs ), [:metrs, :metrs2, :metrs_hist, :metrs_hist_thumb, :metrs_by_decile, :metrs_change] ))
     @test :summary_graphs ∈ keys( graphs ) # with its METR quadrant left empty
     @test mv.available_graphs( settings, nothing, summary ) ==
         [:lorenz_curve, :lorenz_curve_thumb, :deciles, :deciles_thumb]
